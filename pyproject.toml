@@ -1,0 +1,15 @@
+[project]
+name = "banc-acquisition-simule"
+version = "0.1.0"
+description = "Mini-banc d'acquisition robotisé simulé (C++ + Python, TCP/UDP)"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "matplotlib>=3.9",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

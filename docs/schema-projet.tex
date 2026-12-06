@@ -1,0 +1,295 @@
+% Schéma d'architecture du banc d'acquisition simulé
+% Compilation : tectonic docs/schema-projet.tex
+\documentclass{article}
+\usepackage[paperwidth=45.2cm,paperheight=37.6cm,margin=1cm]{geometry}
+\usepackage{tikz}
+\pagestyle{empty}
+\usepackage{fontspec}
+\newfontfamily\menlo{Menlo}[Scale=0.86]
+\usepackage[T1]{fontenc}
+\usepackage[default]{lato}
+\usepackage{graphicx}
+\usetikzlibrary{arrows.meta}
+
+\definecolor{marine}{HTML}{353A4A}
+\definecolor{texte}{HTML}{1E1F23}
+\definecolor{gris}{HTML}{6B6F7B}
+\definecolor{py}{HTML}{3B5BA9}
+\definecolor{pyfond}{HTML}{EEF2FB}
+\definecolor{cpp}{HTML}{B5532A}
+\definecolor{cppfond}{HTML}{FBF0EA}
+\definecolor{res}{HTML}{2E7D4F}
+\definecolor{resfond}{HTML}{EAF6EE}
+\definecolor{erreur}{HTML}{C62828}
+
+\newcommand{\og}{\guillemotleft~}
+\newcommand{\fg}{~\guillemotright}
+\newcommand{\fichier}[2]{{\color{#1}\bfseries\large #2}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\puce}{\textbullet~}
+
+% Diagramme de séquence (panneau A) : lignes de vie en x = 4.6 (Python) et 11.4 (robot)
+\newcommand{\versrobot}[2]{\draw[-{Stealth[length=7pt]},py,line width=1pt] (4.6,#1) -- node[above=-1pt,font=\footnotesize\ttfamily,text=texte]{#2} (11.4,#1);}
+\newcommand{\verspython}[3][cpp]{\draw[-{Stealth[length=7pt]},#1,line width=1pt] (11.4,#2) -- node[above=-1pt,font=\footnotesize\ttfamily,text=#1]{#3} (4.6,#2);}
+\newcommand{\note}[2]{\node[anchor=east,font=\footnotesize,text=gris,align=right] at (4.35,#1) {#2};}
+
+\renewcommand{\ttfamily}{\menlo}
+\begin{document}
+\noindent
+\begin{tikzpicture}[
+    font=\small,
+    every node/.style={text=texte},
+    module/.style={draw=#1, fill=white, rounded corners=4pt, line width=0.9pt,
+                   align=left, inner sep=7pt, anchor=north west},
+    fleche/.style={-{Stealth[length=8pt]}, line width=1.1pt, draw=#1},
+    etiquette/.style={font=\footnotesize, align=center, fill=white, inner sep=2pt, rounded corners=2pt},
+    panneau/.style={draw=marine!40, fill=white, rounded corners=6pt, line width=0.8pt},
+    titrepanneau/.style={font=\bfseries\large, text=marine, anchor=north west},
+]
+
+% ---------------------------------------------------------------- Titre
+\node[anchor=west, font=\bfseries\fontsize{26}{30}\selectfont, text=marine] at (0,2.4)
+    {Banc d'acquisition robotisé (simulé)};
+\node[anchor=west, font=\large, text=gris] at (0,1.2)
+    {Architecture et fonctionnement : deux programmes, deux langages, deux canaux de communication};
+
+% ================================================================ PARTIE 1 : ARCHITECTURE
+% ---------------------------------------------------------------- Ordinateur d'acquisition (Python)
+\draw[draw=py, fill=pyfond, rounded corners=8pt, line width=1.2pt] (0,0) rectangle (25.6,-14.6);
+\node[anchor=west, font=\bfseries\Large, text=py] at (0.4,-0.55)
+    {Ordinateur d'acquisition \textmd{--- application Python (\code{acquisition/})}};
+
+\node[module=py, text width=7.2cm] (interface) at (0.6,-1.3) {
+    \fichier{py}{interface.py} \hfill {\color{gris}Tkinter}\\[3pt]
+    Fenêtre pour un utilisateur non expert :\\
+    \puce bouton \textbf{1. Vérifier} → contrôles avant lancement\\
+    \puce bouton \textbf{2. Lancer} → campagne dans un autre fil\\
+    \puce barre de progression, journal, image C-scan\\
+    \puce une \code{queue} transmet les messages du fil\\
+    \phantom{\puce}de campagne à la fenêtre (sans la bloquer)
+};
+
+\node[module=py, text width=7.2cm] (config) at (0.6,-6.6) {
+    \fichier{py}{config.py} \hfill {\color{gris}+ fichier JSON}\\[3pt]
+    \code{config/campagne\_exemple.json} :\\[2pt]
+    {\footnotesize\ttfamily
+    \ \ "echantillon": "plaque\_composite\_01"\\
+    \ \ "zone": 0-100 × 0-50 mm\\
+    \ \ "pas\_mm": 2\\
+    \ \ "robot": 127.0.0.1, TCP 5050, UDP 5051\\
+    \ \ "dossier\_resultats": "resultats"}\\[4pt]
+    \code{erreurs\_config()} détecte : champ manquant,\\
+    zone vide ou hors portée (200 × 100 mm), pas ≤ 0
+};
+
+\node[module=py, text width=7.6cm, line width=1.5pt] (campagne) at (8.9,-1.3) {
+    \fichier{py}{campagne.py} \hfill {\color{gris}chef d'orchestre}\\[4pt]
+    \code{\textbf{verifier\_avant\_campagne(config)}}\\
+    \puce le fichier de campagne est-il correct ?\\
+    \puce le robot répond-il \code{STATUS PRET} ?\\
+    \puce le dossier de résultats est-il accessible ?\\
+    → liste des problèmes, expliqués en clair\\[5pt]
+    \code{\textbf{trajectoire\_serpentin(zone, pas)}}\\
+    \puce liste des points \code{(i, j, x, y)} en aller-retour\\[5pt]
+    \code{\textbf{lancer\_campagne(config)}}\\
+    \puce connexion TCP + écoute UDP, puis \code{HOME}\\
+    \puce pour chaque point :\\
+    \phantom{\puce}robot vivant ? → \code{deplacer(x, y)} → \code{mesurer}\\
+    \puce \code{HOME}, puis fermeture propre (\code{finally})\\[5pt]
+    \code{\textbf{enregistrer(...)}}\\
+    \puce \code{mesures.csv}, \code{metadonnees.json}, \code{cscan.png}
+};
+
+\node[module=py, text width=5.0cm] (capteur) at (8.9,-10.9) {
+    \fichier{py}{capteur.py} \hfill {\color{gris}simulé}\\[3pt]
+    Plaque avec 2 défauts cachés :\\
+    \puce un trou de 12 mm de diamètre\\
+    \puce une fissure (20 × 2 mm)\\
+    signal ≈ 1 si sain, plus faible\\
+    sur un défaut, + bruit
+};
+
+\node[module=py, text width=7.2cm] (client) at (17.6,-1.3) {
+    \fichier{py}{robot\_client.py} \hfill {\color{gris}client TCP}\\[3pt]
+    \code{connecter()} \hfill 3 essais, message clair si échec\\
+    \code{envoyer(cmd)} \hfill une ligne envoyée, une lue\\
+    \hfill réponse \code{ERR} → \code{ErreurRobot}\\[3pt]
+    \code{\textbf{envoyer\_avec\_reessais(cmd)}} :\\
+    \puce \code{ERR moteur} → on réessaie (5 fois max.)\\
+    \puce coupure ou délai dépassé → reconnexion\\
+    \puce \code{ERR hors\_limites} → arrêt immédiat\\[3pt]
+    \code{deplacer(x, y)} \hfill renvoie la position atteinte\\
+    \code{origine()}, \code{statut()}, \code{fermer()} \hfill (\code{QUIT})
+};
+
+\node[module=py, text width=7.2cm] (suivi) at (17.6,-9.0) {
+    \fichier{py}{suivi\_udp.py} \hfill {\color{gris}surveillance}\\[3pt]
+    \puce fil d'écoute en arrière-plan (\code{daemon})\\
+    \puce garde le dernier état : \code{(PRET, x, y)}\\
+    \phantom{\puce}et l'heure du dernier message\\
+    \puce \code{robot\_vivant()} : message reçu\\
+    \phantom{\puce}il y a moins de 1 s ?\\
+    \puce sinon → la campagne s'arrête proprement\\
+    \phantom{\puce}au lieu de rester bloquée
+};
+
+% Flèches internes Python
+\draw[fleche=py] (interface.east) -- (interface.east -| campagne.west)
+    node[midway, etiquette, above=2pt] {appelle};
+\coordinate (c1) at ([yshift=-1.2cm]config.north east);
+\draw[fleche=py] (c1) -- (c1 -| campagne.west);
+\coordinate (c2) at ([yshift=-2.4cm]campagne.north east);
+\draw[fleche=py] (c2) -- (c2 -| client.west) node[midway, etiquette, above=2pt] {ordres};
+\draw[fleche=py] ([yshift=1cm]capteur.north) -- (capteur.north)
+    node[pos=0.45, etiquette, right=3pt] {\code{mesurer(x, y)}};
+\draw[fleche=py] (suivi.west) -| ([xshift=-1.2cm]campagne.south east)
+    node[pos=0.25, etiquette, below=3pt] {robot vivant ?};
+
+% ---------------------------------------------------------------- Ordinateur robot (C++)
+\draw[draw=cpp, fill=cppfond, rounded corners=8pt, line width=1.2pt] (31.0,0) rectangle (43.0,-14.6);
+\node[anchor=west, font=\bfseries\Large, text=cpp] at (31.4,-0.55)
+    {Ordinateur robot \textmd{--- C++ (\code{robot\_sim.cpp})}};
+
+\node[module=cpp, text width=10.8cm] (tcp) at (31.5,-1.3) {
+    \fichier{cpp}{Fil principal : serveur TCP} \hfill {\color{gris}port 5050}\\[3pt]
+    \puce \code{accept()} : un seul client à la fois (comme un vrai robot)\\
+    \puce lit les ordres ligne par ligne → \code{traiter\_commande()} :\\
+    \phantom{\puce}\code{HOME} \quad \code{MOVE x y} \quad \code{STATUS} \quad \code{QUIT}\\[3pt]
+    \code{\textbf{deplacer(x, y)}} :\\
+    \puce hors de 0--200 × 0--100 mm → \code{ERR hors\_limites}\\
+    \puce option \code{--panne 0.05} → 5 \% de \code{ERR moteur}\\
+    \puce état \code{EN\_MOUVEMENT}, attente = distance / 400 mm/s\\
+    \puce puis état \code{PRET} et réponse \code{OK x y}
+};
+
+\node[module=cpp, text width=10.8cm, fill=cppfond!40] (etat) at (31.5,-8.0) {
+    \fichier{cpp}{État partagé} \hfill {\color{gris}protégé par un \code{mutex}}\\[3pt]
+    \code{position\_x}, \code{position\_y}, \code{etat} (\code{PRET} ou \code{EN\_MOUVEMENT})\\
+    {\color{gris}\footnotesize le mutex évite que les deux fils lisent et écrivent en même temps}
+};
+
+\node[module=cpp, text width=10.8cm] (udp) at (31.5,-11.2) {
+    \fichier{cpp}{Fil secondaire : envoi UDP} \hfill {\color{gris}port 5051}\\[3pt]
+    \puce toutes les 200 ms, envoie l'état du robot :\\
+    \phantom{\puce}\code{ETAT PRET 12.0 30.0}\\
+    \puce même pendant un déplacement (\code{EN\_MOUVEMENT})
+};
+
+\draw[fleche=cpp] (tcp.south) -- (etat.north) node[midway, etiquette, right=3pt] {écrit};
+\draw[fleche=cpp] (etat.south) -- (udp.north) node[midway, etiquette, right=3pt] {lit};
+
+% ---------------------------------------------------------------- Communication entre les deux ordinateurs
+\draw[fleche=py, line width=1.8pt] ([yshift=-1cm]client.north east) -- ([yshift=-1cm]tcp.north west)
+    node[midway, above=3pt, etiquette, fill=none] {\textbf{TCP} -- ordres\\\code{MOVE 30.0 20.0}};
+\draw[fleche=cpp, line width=1.8pt] ([yshift=-3cm]tcp.north west) -- ([yshift=-3cm]client.north east)
+    node[midway, below=3pt, etiquette, fill=none] {réponses\\\code{OK 30.0 20.0}\\{\color{erreur}\code{ERR moteur}}};
+\draw[fleche=cpp, line width=1.8pt, dashed] (udp.west) -- (udp.west -| suivi.east)
+    node[midway, above=3pt, etiquette, fill=none] {\textbf{UDP} -- état\\\code{ETAT PRET x y}\\toutes les 200 ms};
+
+\node[font=\footnotesize, text=gris, align=center, text width=5.0cm] at (28.3,-6.9) {
+    \textbf{Pourquoi deux canaux ?}\\[2pt]
+    TCP : chaque ordre doit arriver\\et recevoir une réponse.\\[2pt]
+    UDP : un message d'état perdu\\n'est pas grave, le suivant\\arrive 200 ms après.
+};
+
+% ================================================================ PARTIE 2 : FONCTIONNEMENT
+\begin{scope}[yshift=1.0cm]
+% ---------------------------------------------------------------- Panneau A : séquence
+\draw[panneau] (0,-16.6) rectangle (13.8,-32.4);
+\node[titrepanneau] at (0.4,-16.9) {1. Une campagne, message par message};
+
+\node[draw=py, fill=pyfond, rounded corners=3pt, align=center, font=\small\bfseries, text=py, minimum width=3cm] (vp) at (4.6,-18.6) {Acquisition\\(Python)};
+\node[draw=cpp, fill=cppfond, rounded corners=3pt, align=center, font=\small\bfseries, text=cpp, minimum width=3cm] (vr) at (11.4,-18.6) {Robot\\(C++)};
+\draw[gris, dashed, line width=0.8pt] (vp.south) -- (4.6,-31.9);
+\draw[gris, dashed, line width=0.8pt] (vr.south) -- (11.4,-31.9);
+
+\note{-20.1}{\textbf{Vérifier}}
+\versrobot{-20.0}{STATUS}
+\verspython{-20.8}{STATUS PRET 0.0 0.0}
+
+\note{-21.9}{\textbf{Départ}}
+\versrobot{-21.8}{HOME}
+\verspython{-22.6}{OK 0.0 0.0}
+
+\note{-23.7}{point 1\\\code{mesurer(0, 0)}}
+\versrobot{-23.5}{MOVE 0.0 0.0}
+\verspython{-24.3}{OK 0.0 0.0}
+
+\note{-25.4}{point 2\\{\color{erreur}panne simulée}}
+\versrobot{-25.2}{MOVE 2.0 0.0}
+\verspython[erreur]{-26.0}{ERR moteur}
+\note{-27.0}{réessai\\\code{mesurer(2, 0)}}
+\versrobot{-26.8}{MOVE 2.0 0.0}
+\verspython{-27.6}{OK 2.0 0.0}
+
+\node[font=\small, text=gris] at (8.0,-28.6) {· · ·   1 326 points au total   · · ·};
+
+\note{-29.7}{\textbf{Fin}}
+\versrobot{-29.6}{HOME}
+\verspython{-30.4}{OK 0.0 0.0}
+\versrobot{-31.2}{QUIT}
+
+\node[rotate=90, font=\footnotesize, text=cpp, align=center] at (12.75,-25.2)
+    {en parallèle, pendant toute la campagne : \code{ETAT PRET x y} en UDP toutes les 200 ms};
+\draw[cpp, dashed, line width=0.8pt] (12.3,-19.6) -- (12.3,-31.6);
+
+% ---------------------------------------------------------------- Panneau B : trajectoire + erreurs
+\draw[panneau] (14.4,-16.6) rectangle (28.6,-32.4);
+\node[titrepanneau] at (14.8,-16.9) {2. Trajectoire en aller-retour};
+
+\begin{scope}[line width=1.2pt, py]
+    \draw[-{Stealth[length=7pt]}] (15.8,-18.6) -- (27.2,-18.6);
+    \draw[-{Stealth[length=7pt]}] (27.2,-18.6) -- (27.2,-19.6) -- (15.8,-19.6);
+    \draw[-{Stealth[length=7pt]}] (15.8,-19.6) -- (15.8,-20.6) -- (27.2,-20.6);
+    \draw[-{Stealth[length=7pt]}] (27.2,-20.6) -- (27.2,-21.6) -- (15.8,-21.6);
+    \foreach \x in {15.8,17.7,19.6,21.5,23.4,25.3,27.2}
+        \foreach \y in {-18.6,-19.6,-20.6,-21.6}
+            \fill[marine] (\x,\y) circle (2.6pt);
+    \fill[res] (15.8,-18.6) circle (5pt);
+\end{scope}
+\node[font=\footnotesize, text=res, anchor=east] at (15.6,-18.6) {départ};
+\node[text width=13.2cm, align=left, font=\small, anchor=north west] at (14.8,-22.1) {
+    Pas de 2 mm sur 100 × 50 mm → 51 × 26 = \textbf{1 326 points}.
+    Une ligne sur deux est parcourue à l'envers : le robot ne revient pas au début de chaque ligne,
+    on gagne du temps.
+};
+
+\node[titrepanneau] at (14.8,-24.0) {3. Ce qui se passe en cas de problème};
+\node[anchor=north west, font=\small] at (14.8,-24.9) {
+    \renewcommand{\arraystretch}{1.45}
+    \begin{tabular}{p{5.3cm} p{7.2cm}}
+        \textbf{Problème} & \textbf{Réaction du programme} \\ \hline
+        Robot éteint & message clair \emph{avant} de lancer \\
+        Autre programme sur le port & \og ce n'est pas le robot, vérifiez le port\fg \\
+        \textcolor{erreur}{\code{ERR moteur}} & on réessaie (jusqu'à 5 fois) \\
+        Connexion coupée, délai dépassé & reconnexion, puis on réessaie \\
+        \code{ERR hors\_limites} & arrêt : inutile de réessayer \\
+        Plus de message UDP depuis 1 s & la campagne s'arrête proprement \\
+    \end{tabular}
+};
+
+% ---------------------------------------------------------------- Panneau C : résultats
+\draw[panneau, draw=res!60] (29.2,-16.6) rectangle (43.0,-32.4);
+\node[titrepanneau, text=res] at (29.6,-16.9) {4. Résultats : un dossier par campagne};
+
+\node[anchor=north] at (36.1,-17.9) {\includegraphics[width=12.8cm]{cscan_exemple.png}};
+
+\node[module=res, fill=resfond, text width=12.4cm] at (29.7,-25.4) {
+    \code{\textbf{resultats/plaque\_composite\_01\_2026-12-01\_11-07-42/}}\\[3pt]
+    \quad \code{mesures.csv} \hfill \code{x\_mm, y\_mm, signal} (une ligne par point)\\
+    \quad \code{metadonnees.json} \hfill zone, pas, date, durée, erreurs récupérées\\
+    \quad \code{cscan.png} \hfill l'image ci-dessus\\[5pt]
+    {\color{res}\bfseries Campagne de référence :} 1 326 points en 8,8 s, 74 pannes simulées\\
+    récupérées. Le trou (à gauche) et la fissure (à droite) apparaissent en sombre.
+};
+
+% ---------------------------------------------------------------- Pied de page
+\node[anchor=west, font=\small, text=gris] at (0,-33.1) {
+    Tests (\code{make test}) : capteur, trajectoire, contrôles de configuration, robot éteint,
+    et une vraie campagne contre le programme C++ avec 20 \% de pannes.
+    \hfill github.com/Adil33-bj
+};
+
+\end{scope}
+\end{tikzpicture}
+\end{document}
